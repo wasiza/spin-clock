@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Spin Clock">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Spin clock</title>
+<meta name="claude:search" content="A live real-time desk clock drawn as a glass capsule holding a metal cylinder with three rolling number drums for hours, minutes and seconds. Numbers roll and fade up and down as time passes. Choose a gold, brushed silver or black capsule; tap for full screen. Works as an iPhone home-screen clock or a Mac wallpaper page.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);font-family:"DIN Condensed","Bahnschrift","Oswald","Arial Narrow",sans-serif;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.cap{position:relative;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent),linear-gradient(180deg,transparent,#000 6%,#000 94%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent),linear-gradient(180deg,transparent,#000 6%,#000 94%,transparent);mask-composite:intersect;width:min(64vw,calc(58vh*var(--ar)));aspect-ratio:var(--ar);background:center/100% 100% no-repeat var(--img)}
+.drum{position:absolute;overflow:hidden;
+ -webkit-mask-image:linear-gradient(180deg,transparent 4%,rgba(0,0,0,.3) 22%,#000 40%,#000 60%,rgba(0,0,0,.3) 78%,transparent 96%);
+ mask-image:linear-gradient(180deg,transparent 4%,rgba(0,0,0,.3) 22%,#000 40%,#000 60%,rgba(0,0,0,.3) 78%,transparent 96%)}
+.strip{position:absolute;left:0;right:0;top:50%;will-change:transform;transition:transform .7s cubic-bezier(.25,1.35,.45,1)}
+.cell{display:flex;align-items:center;justify-content:center;line-height:1;font-family:var(--font);font-stretch:var(--fs);font-weight:var(--fw);font-variant-numeric:lining-nums tabular-nums;color:var(--ink);mix-blend-mode:var(--blend);opacity:var(--op)}
+.hint{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:10px;transition:opacity .8s}
+.hint.off{opacity:0;pointer-events:none}
+.skins{display:flex;gap:10px}
+.skins button{font:600 15px/1 -apple-system,system-ui,sans-serif;color:#ddd;background:#1b1b1d;border:1px solid #3a3a3d;border-radius:22px;min-height:44px;padding:0 20px;cursor:pointer}
+.skins button.on{background:#e9e9ea;color:#111}
+.skins button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.tip{color:#77777b;font:13px/1.4 -apple-system,system-ui,sans-serif;text-align:center}
+</style>
+<div class="cap" id="cap">
+  <div class="drum"><div class="strip"></div></div>
+  <div class="drum"><div class="strip"></div></div>
+  <div class="drum"><div class="strip"></div></div>
+</div>
+<div class="hint" id="hint">
+  <div class="skins" id="skins">
+    <button data-s="gold">Gold</button>
+    <button data-s="silver">Silver</button>
+    <button data-s="black">Black</button>
+  </div>
+  <div class="tip">Tap the clock for full screen · iPhone: Share → Add to Home Screen</div>
+</div>
+<script>
+{
+// Drum windows measured from each image, in % of the image: [left,right] per drum, plus top/bottom.
+const SKINS={
+  gold:{img:'gold.jpg',ar:1920/605,top:12,bot:89,x:[13.54,45.94,73.91,86.3],ink:'#2a1a03',blend:'multiply',op:.9},
+  silver:{img:'silver.jpg',ar:1920/605,top:12,bot:89,x:[13.54,45.94,73.91,86.3],ink:'#141414',blend:'multiply',op:.88},
+  black:{img:'black.jpg',ar:1920/605,top:12,bot:89,x:[13.54,45.94,73.91,86.3],ink:'#f2f2f2',blend:'normal',op:.92}
+};
+const FONTS={hn:{f:'"HelveticaNeue-CondensedBold","Helvetica Neue Condensed Bold","Helvetica Neue",Helvetica,"Arial Narrow",sans-serif',w:700,k:1.05}};
+let font='hn';
+const PAD=4,cap=document.getElementById('cap');
+const specs=[{n:24,get:d=>d.getHours()},{n:60,get:d=>d.getMinutes()},{n:60,get:d=>d.getSeconds()}];
+const els=[...cap.querySelectorAll('.drum')];
+const drums=els.map((el,i)=>{
+  const strip=el.firstElementChild,n=specs[i].n,vals=[];
+  for(let k=-PAD;k<n+PAD;k++)vals.push(((k%n)+n)%n);
+  strip.innerHTML=vals.map(v=>`<div class="cell">${String(v).padStart(2,'0')}</div>`).join('');
+  return{el,strip,n,get:specs[i].get,val:null,row:0,small:i===2};
+});
+function place(d,pos,anim){
+  d.strip.style.transition=anim?'':'none';
+  d.strip.style.transform=`translateY(${-(pos+.5)*d.row}px)`;
+}
+function layout(){
+  const H=cap.clientHeight;
+  for(const d of drums){
+    const h=d.el.clientHeight;
+    d.row=d.small?h*.24:h*.46;
+    const fs=(d.small?h*.21:h*.46)*(FONTS.hn).k;
+    for(const c of d.strip.children){c.style.height=d.row+'px';c.style.fontSize=fs+'px'}
+    if(d.val!==null)place(d,d.val+PAD,false);
+  }
+}
+let skin='gold';
+try{skin=localStorage.getItem('spinSkin')||'gold'}catch(e){}
+function setSkin(name){
+  const s=SKINS[name]||SKINS.gold;skin=SKINS[name]?name:'gold';
+  cap.style.setProperty('--img',`url(${s.img})`);
+  cap.style.setProperty('--ar',s.ar);
+  cap.style.setProperty('--ink',s.ink);
+  cap.style.setProperty('--blend',s.blend);
+  cap.style.setProperty('--op',s.op);
+  els.forEach((el,i)=>{
+    el.style.left=s.x[i]+'%';el.style.width=(s.x[i+1]-s.x[i])+'%';
+    el.style.top=s.top+'%';el.style.height=(s.bot-s.top)+'%';
+  });
+  document.querySelectorAll('#skins button').forEach(b=>b.classList.toggle('on',b.dataset.s===skin));
+  try{localStorage.setItem('spinSkin',skin)}catch(e){}
+  requestAnimationFrame(layout);
+}
+function tick(first){
+  const now=new Date();
+  for(const d of drums){
+    const v=d.get(now);
+    if(v===d.val)continue;
+    if(!first&&d.val===d.n-1&&v===0){
+      place(d,d.n+PAD,true);
+      const snap=()=>{place(d,PAD,false);d.strip.removeEventListener('transitionend',snap)};
+      d.strip.addEventListener('transitionend',snap);
+    }else place(d,v+PAD,!first);
+    d.val=v;
+  }
+}
+function setFont(){const F=FONTS.hn;cap.style.setProperty('--font',F.f);cap.style.setProperty('--fw',F.w);cap.style.setProperty('--fs','condensed');layout()}
+setSkin(skin);setFont();
+if(document.fonts)document.fonts.ready.then(layout);
+requestAnimationFrame(()=>{layout();tick(true)});
+setInterval(()=>tick(false),200);
+const ro=new ResizeObserver(layout);ro.observe(cap);
+// keep screen awake, full screen, auto-hide controls
+let lock=null,hideT=null;
+const hint=document.getElementById('hint');
+async function wake(){try{if('wakeLock' in navigator&&!lock){lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}}catch(e){}}
+function showHint(){hint.classList.remove('off');clearTimeout(hideT);hideT=setTimeout(()=>hint.classList.add('off'),5000)}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});
+document.getElementById('skins').addEventListener('click',e=>{
+  e.stopPropagation();
+  const b=e.target.closest('button');if(b){setSkin(b.dataset.s);showHint()}
+});
+document.body.addEventListener('click',async()=>{
+  wake();showHint();
+  try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen()}catch(e){}
+});
+showHint();
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+}
+</script>
+</body>
+</html>
